@@ -115,22 +115,7 @@ Splitting by claim (not by coverage or snapshot) keeps shared note text from lea
 
 ## 4. Results
 
-### 4.1 Note embeddings (neural network)
-
-| Model | Best trial | Train Gini | Val Gini | Test Gini (all rows) | Test Gini (last snapshot) |
-|---|---|---|---|---|---|
-| Attorney | 42 | 0.426 | 0.334 | 0.326 | 0.407 |
-| Litigation | 24 | 0.554 | 0.479 | 0.488 | 0.697 |
-| Severity (weighted Gini) | 23 | 0.651 | 0.537 | 0.546 | 0.730 |
-
-Severity on test, by band split: band 4 vs rest 0.60, bands 3–4 0.56, bands 2–4 0.54, bands 1–4 vs band 0 0.54;
-weighted average 0.55. Validation and test agree within 0.01 for all three models.
-
-### 4.2 LLM features (XGBoost)
-
-Best trials by validation Gini: attorney 36, litigation 43, severity 16 (`3.5-Results`).
-
-### 4.3 Head to head: test Gini at every checkpoint
+### 4.1 Head to head: test Gini at every checkpoint
 
 | Day | Attorney emb | Attorney LLM | Litigation emb | Litigation LLM | Severity emb | Severity LLM |
 |---|---|---|---|---|---|---|
@@ -165,7 +150,7 @@ Best trials by validation Gini: attorney 36, litigation 43, severity 16 (`3.5-Re
   The gaps are largest in the first months; the biggest severity gap is at day 270 (0.47 vs 0.59).
 - **Both generalize:** validation tracks test closely for all six models. Train sits above test for both.
 
-### 4.4 Rankings worth acting on (embedding models, test)
+### 4.2 Rankings worth acting on (embedding models, test)
 
 | Litigation, day 180 | Score range | Rows | Lawsuits | Lawsuit rate | Share of lawsuits | Cumulative | Lift |
 |---|---|---|---|---|---|---|---|

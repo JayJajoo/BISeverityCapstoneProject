@@ -1,4 +1,4 @@
-# Core (1, 2.1.x scripts, 2.2.1, 2.5.1, 3.1)
+# Core (1, 2.1.x scripts, 2.2.1, 2.5.1, 3.1, 3.3, 4.1)
 pandas>=2.2
 numpy>=1.26
 pyarrow>=16.0
@@ -19,5 +19,6 @@ sagemaker>=2.230
 # the endpoint container installs its own pinned versions from code/requirements.txt, written by 2.2.2:
 #   transformers==4.51.3, sentence-transformers==5.7.0, einops
 
-# Strategy B: LLM features (3.1, 3.2), also needs a logged-in Claude Code install
-claude-agent-sdk==0.2.180
+# Strategy B: LLM features (3.2 calls OpenAI's Decisions API, model gpt-6-luna; key from OPENAI_API_KEY)
+httpx>=0.27
+xgboost>=2.0               # 3.5 and 4 (the 3.4 SageMaker job installs its own, from 3.4-ModelTraining/requirements.txt)

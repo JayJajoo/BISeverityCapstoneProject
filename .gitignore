@@ -3,10 +3,13 @@ TargetData/
 BI_Notes/
 *.parquet
 *.csv
+# ...except the per-checkpoint results (counts and Gini only, no claim data)
+!3-ManualFeatureBasedApproach/3.5-Results/xgb_gini_by_day.csv
+!4-ModelComparison/emb_gini_by_day.csv
 *.jsonl
 *.jsonl.out
 
-# Notebook 3.2 local outputs (raw notes + evidence quotes)
+# Local working folders that can hold raw notes
 3-ManualFeatureBasedApproach/data/
 3-ManualFeatureBasedApproach/output*/
 3-ManualFeatureBasedApproach/prompt_cache/
@@ -28,3 +31,5 @@ __pycache__/
 # Best-model predictions (real claim numbers) and archives
 2-EmbeddingBasedApproach/2.5-Results/predictions/
 *.zip
+# unmasked identifiers (claim number, coverage key): never commit
+luna_request_and_response*.txt

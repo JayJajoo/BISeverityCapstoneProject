@@ -13,9 +13,9 @@ without fine-tuning a language model.
 2.1-DatasetDevelopment  2.1.1 keyword registry + 2.1.2 global claim-level split ──────────────┐
 2.2-Embedding           BI_Notes ─2.2.1─▶ 20 JSONL shards ─2.2.2─▶ 1,536-dim vector per note ─┤
 2.1-DatasetDevelopment  2.1.3 build_cutoff_dataset: per coverage × cutoff, 8 summaries ◀───────┘
-2.3-ModelTraining       CutoffNet + Optuna on SageMaker (4 studies)
+2.3-ModelTraining       CutoffNet + Optuna on SageMaker (3 studies)
 2.4-ModelArtifacts      best checkpoints + dataset / split / study manifests
-2.5-Results             Gini by day per split, severity Gini + QWK by day, confusion by day, decile tables
+2.5-Results             Gini by day per split (severity: weighted Gini), confusion by day, decile tables
 ```
 
 ## Folders, in order
@@ -48,8 +48,7 @@ without fine-tuning a language model.
    concatenation, a fusion layer, an MLP head, and 1 logit (binary) or 5 logits (severity).
 5. **Tuning.** Optuna TPE with a median pruner, 50 trials per study, on one `ml.g5.4xlarge` per study.
    Selection and early stopping use **validation only**. Holdout is reported, never used for selection.
-6. **Studies.** `attorney`, `litigation`, `severity_gini` (selected on ordinal Gini) and `severity_qwk`
-   (selected on quadratic-weighted kappa).
+6. **Studies.** `attorney`, `litigation` and `severity_gini` (selected on the support-weighted ordinal Gini).
 
 ## Data
 
@@ -63,12 +62,11 @@ Claims per split: 81,212 / 17,418 / 17,267 (train / val / holdout).
 
 ## Results
 
-| Study | Trials completed | Best trial | Train Gini | Val Gini | Holdout Gini | Holdout, last snapshot | Holdout QWK |
-|---|---|---|---|---|---|---|---|
-| `attorney` | 34 of 50 | 42 | 0.426 | 0.334 | 0.326 | 0.407 | – |
-| `litigation` | 43 of 50 | 24 | 0.554 | 0.479 | 0.488 | 0.697 | – |
-| `severity_gini` | 30 of 50 | 32 | 0.735 | 0.563 | 0.569 | 0.752 | 0.402 |
-| `severity_qwk` | 45 of 50 | 23 | 0.651 | 0.537 | 0.546 | 0.730 | 0.430 |
+| Study | Trials completed | Best trial | Train Gini | Val Gini | Holdout Gini | Holdout, last snapshot |
+|---|---|---|---|---|---|---|
+| `attorney` | 34 of 50 | 42 | 0.426 | 0.334 | 0.326 | 0.407 |
+| `litigation` | 43 of 50 | 24 | 0.554 | 0.479 | 0.488 | 0.697 |
+| `severity_gini` | 45 of 50 | 23 | 0.651 | 0.537 | 0.546 | 0.730 |
 
 Trials not completed were pruned by Optuna. Row-level scores every coverage at every cutoff. Last snapshot
 scores each coverage once, at its latest cutoff. Severity Gini is the support-weighted average of the 4
@@ -81,7 +79,7 @@ using the notes written before it.
 
 ![Attorney and litigation Gini by snapshot day](2.5-Results/figures/gini_by_day_attorney_litigation.png)
 
-![Severity Gini and QWK by snapshot day](2.5-Results/figures/severity_by_day.png)
+![Severity weighted Gini by snapshot day](2.5-Results/figures/severity_by_day.png)
 
 **Attorney**
 
@@ -94,9 +92,9 @@ using the notes written before it.
 | 60 | 6,823 | 2,410 | 0.406 |
 | 90 | 4,934 | 1,714 | 0.459 |
 | 180 | 2,919 | 1,153 | 0.501 |
-| 365 | 1,236 | 575 | 0.599 |
-| 730 | 345 | 178 | 0.556 |
-| 1,095 | 107 | 43 | 0.719 |
+| 365 | 1,236 | 575 | 0.596 |
+| 730 | 345 | 178 | 0.591 |
+| 1,095 | 107 | 43 | 0.604 |
 
 **Litigation**
 
@@ -107,29 +105,29 @@ using the notes written before it.
 | 180 | 7,891 | 1,503 | 0.469 |
 | 270 | 6,354 | 1,359 | 0.469 |
 | 365 | 5,235 | 1,219 | 0.450 |
-| 540 | 3,787 | 966 | 0.466 |
-| 730 | 2,138 | 522 | 0.505 |
-| 810 | 1,299 | 205 | 0.460 |
-| 900 | 1,030 | 112 | 0.454 |
-| 1,095 | 628 | 60 | 0.407 |
-| 1,460 | 181 | 16 | 0.167 |
+| 540 | 3,787 | 966 | 0.587 |
+| 730 | 2,138 | 522 | 0.591 |
+| 810 | 1,299 | 205 | 0.592 |
+| 900 | 1,030 | 112 | 0.580 |
+| 1,095 | 628 | 60 | 0.604 |
+| 1,460 | 181 | 16 | 0.589 |
 
 **Severity**
 
-| Day | Rows | Mean band | `severity_gini` Gini | `severity_gini` QWK | `severity_qwk` Gini | `severity_qwk` QWK |
-|---|---|---|---|---|---|---|
-| 1 | 18,444 | 0.74 | 0.289 | 0.168 | 0.225 | 0.062 |
-| 90 | 16,148 | 0.84 | 0.545 | 0.349 | 0.525 | 0.364 |
-| 180 | 13,245 | 0.96 | 0.598 | 0.405 | 0.580 | 0.423 |
-| 270 | 10,825 | 1.09 | 0.605 | 0.417 | 0.592 | 0.439 |
-| 365 | 9,114 | 1.19 | 0.607 | 0.417 | 0.596 | 0.450 |
-| 540 | 7,350 | 1.27 | 0.602 | 0.422 | 0.587 | 0.444 |
-| 730 | 5,311 | 1.31 | 0.600 | 0.415 | 0.591 | 0.454 |
-| 810 | 4,092 | 1.39 | 0.608 | 0.430 | 0.592 | 0.456 |
-| 900 | 3,564 | 1.43 | 0.599 | 0.415 | 0.580 | 0.438 |
-| 1,095 | 2,595 | 1.38 | 0.624 | 0.442 | 0.604 | 0.462 |
-| 1,460 | 1,072 | 1.32 | 0.616 | 0.455 | 0.589 | 0.433 |
-| 1,825 | 401 | 1.19 | 0.565 | 0.339 | 0.552 | 0.408 |
+| Day | Rows | Mean band | Weighted Gini |
+|---|---|---|---|
+| 1 | 18,444 | 0.74 | 0.225 |
+| 90 | 16,148 | 0.84 | 0.525 |
+| 180 | 13,245 | 0.96 | 0.580 |
+| 270 | 10,825 | 1.09 | 0.592 |
+| 365 | 9,114 | 1.19 | 0.596 |
+| 540 | 7,350 | 1.27 | 0.587 |
+| 730 | 5,311 | 1.31 | 0.591 |
+| 810 | 4,092 | 1.39 | 0.592 |
+| 900 | 3,564 | 1.43 | 0.580 |
+| 1,095 | 2,595 | 1.38 | 0.604 |
+| 1,460 | 1,072 | 1.32 | 0.589 |
+| 1,825 | 401 | 1.19 | 0.552 |
 
 Small late-day groups are noisy, for example litigation day 1,460 with 16 lawsuits or attorney day 1,095 with 43
 attorneys.
@@ -137,15 +135,15 @@ attorneys.
 ### What the results show
 
 - **The notes carry more signal the longer the claim runs.** Attorney rises from 0.24 on day 1 to 0.46 by day
-  90 and 0.60 by day 365. Severity jumps from 0.29 to 0.55 by day 90. Litigation reaches 0.47 by day 180.
-- **Severity is the strongest model.** Selecting on QWK gives up a little ranking (Gini 0.546 vs 0.569) for
-  better band agreement (QWK 0.430 vs 0.402).
+  90 and 0.60 by day 365. Severity jumps from 0.23 to 0.53 by day 90. Litigation reaches 0.47 by day 180.
+- **Severity is the strongest model**, with a test weighted Gini of 0.546 on all rows and 0.730 at the last
+  snapshot.
 - **Litigation is the strongest binary model**, with a test Gini of 0.488 on all rows and 0.697 at the last
   snapshot.
 - **Attorney is the weakest.** Its rows are concentrated in days 1–30, where few notes exist, and its best trial used
   high dropout (0.62), which suggests it overfits. It is the first candidate for more work:
   a wider search, more regularization, or a different day grid.
-- **Validation matches holdout** within 0.01 for all four studies, so the selection did not overfit the
+- **Validation matches holdout** within 0.01 for all three studies, so the selection did not overfit the
   validation split.
 
 The severity confusion matrices at cutoff days 1, 90, 365 and 1,095, and the decile tables by cutoff day, are in

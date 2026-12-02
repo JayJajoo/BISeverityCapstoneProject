@@ -8,7 +8,7 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent
 
 # Local inputs
-# read by 1-EDA_Cleaned.ipynb, 3-ManualFeatureBasedApproach/3.1-Dataset-Development.ipynb, 3-ManualFeatureBasedApproach/3.2-PromptFeatures.ipynb
+# read by 1-EDA_Cleaned.ipynb, 3-ManualFeatureBasedApproach/3.1-Dataset-Development.ipynb, 3-ManualFeatureBasedApproach/3.2-Luna-Feature-Extraction.ipynb
 TARGET_DIR = REPO_ROOT / 'TargetData'          # BI-Coverage-ALL + Endpoint-* parquet files
 # read by 1-EDA_Cleaned.ipynb, 3-ManualFeatureBasedApproach/3.1-Dataset-Development.ipynb, 2-EmbeddingBasedApproach/2.2-Embedding/2.2.1-Note-Preparation.ipynb,
 #         2-EmbeddingBasedApproach/2.1-DatasetDevelopment/2.1.1-build_keyword_registry.py
@@ -29,8 +29,21 @@ TARGET_DATA_PREFIX = 'target-data'
 COVERAGE_KEY = f'{TARGET_DATA_PREFIX}/BI-Coverage-ALL-2015_2022.parquet'
 SEVERITY_KEY = f'{TARGET_DATA_PREFIX}/Endpoint-Severity-2015_2022.parquet'
 
-# written by 3-ManualFeatureBasedApproach/3.1-Dataset-Development.ipynb, read by 3-ManualFeatureBasedApproach/3.2-PromptFeatures.ipynb
+# written by 3-ManualFeatureBasedApproach/3.1-Dataset-Development.ipynb, read by 3-ManualFeatureBasedApproach/3.2-Luna-Feature-Extraction.ipynb
 SNAPSHOT_PREFIX = 'adjuster-notes/manual-feature-eng/datasets'
+# written by 3-ManualFeatureBasedApproach/3.2-Luna-Feature-Extraction.ipynb, read by 3.3-Feature-Encoding.ipynb:
+#   {Model}/{split}/part-*.parquet,
+#   one row per snapshot with the 171 answers, their probabilities and confidences
+LLM_FEATURE_PREFIX = 'adjuster-notes/manual-feature-eng/llm-features'
+# written by 3-ManualFeatureBasedApproach/3.3-Feature-Encoding.ipynb: the same rows with the answers encoded as numbers
+#   (binary 0/1, ordinal rank, one-hot for nominal), {Model}/{split}/part-*.parquet
+LLM_ENCODED_PREFIX = 'adjuster-notes/manual-feature-eng/llm-features-encoded'
+# written by 3-ManualFeatureBasedApproach/3.3-Feature-Encoding.ipynb, read by 3.4-ModelTraining/3.4.2-tune.py: the final model datasets,
+#   {Model}/{train,val,test}.parquet (ids, label, the model's encoded features)
+LLM_MODEL_DATA_PREFIX = 'adjuster-notes/manual-feature-eng/llm-model-data'
+# written by 3-ManualFeatureBasedApproach/3.4-ModelTraining/3.4.2-tune.py (SageMaker jobs, passed in by 3.4.1-launch_sagemaker.py):
+#   {study}/models/trial_N.ubj, trials/trial_N.json, study.db, _SUMMARY.json; read by 3.5-Results/3.5.1-XGBoost-Results.ipynb
+LLM_XGB_RUNS_PREFIX = 'adjuster-notes/manual-feature-eng/llm-xgb-runs'
 
 # written by 2-EmbeddingBasedApproach/2.2-Embedding/2.2.1-Note-Preparation.ipynb (input/)
 #     and 2-EmbeddingBasedApproach/2.2-Embedding/2.2.2-Embedding-Inference.ipynb (model/, embeddings/),
@@ -54,9 +67,8 @@ AWS_REGION = 'us-east-1'
 # boto3 / SageMaker pick them up from your environment (`aws configure`, an AWS profile, or the notebook's role).
 SAGEMAKER_ROLE_ARN = '<your-sagemaker-execution-role-arn>'
 
-# Claude Code CLI used by the Agent SDK (3-ManualFeatureBasedApproach/3.2-PromptFeatures.ipynb).
-# Uses its existing login, so no API key is stored here.
-CLAUDE_CODE_PATH = str(Path.home() / '.local' / 'bin' / 'claude')
+# The OpenAI API key for 3-ManualFeatureBasedApproach/3.2-Luna-Feature-Extraction.ipynb is read from the
+# OPENAI_API_KEY environment variable and is never stored here.
 
 # Best-model predictions for every train / val / holdout row (contain claim numbers: confidential, git-ignored),
 # read by 2-EmbeddingBasedApproach/2.5-Results/2.5.1-Results-Visualization.ipynb

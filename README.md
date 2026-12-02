@@ -47,17 +47,17 @@ the same snapshot rules, targets and split**, for attorney involvement, litigati
 ```mermaid
 flowchart LR
     A[Raw adjuster notes<br/>+ target tables] --> B[1 EDA<br/>sets the day grids]
-    A --> D[Strategy A: Embeddings<br/>2.1 dataset → 2.2 embed → 2.3 train<br/>→ 2.4 artifacts → 2.5 results]
-    A --> E[Strategy B: LLM features<br/>3.1 snapshot dataset → 3.2 prompt features]
+    A --> D[Strategy A: note embeddings<br/>2.1 dataset → 2.2 embed → 2.3 train<br/>→ 2.4 artifacts → 2.5 results]
+    A --> E[Strategy B: LLM features<br/>3.1 snapshots → 3.2 gpt-6-luna → 3.3 encode<br/>→ 3.4 train XGBoost → 3.5 results]
     B --> D
     B --> E
-    D --> F[Evaluation on the same<br/>holdout: Gini overall<br/>and by cutoff day]
+    D --> F[4 Model comparison<br/>same checkpoints, same split:<br/>Gini by checkpoint]
     E --> F
 ```
 
 Both strategies build their rows with the same snapshot rules (§3.1) and the same claim-level split
 algorithm and seed (§3.2). Strategy A builds them in `2.1-DatasetDevelopment`, Strategy B in
-`3.1-Dataset-Development.ipynb`.
+`3.1-Dataset-Development.ipynb`; the row counts match exactly.
 
 ### 3.1 Framing: predict at a point in time, never after the event
 
@@ -90,88 +90,145 @@ Splitting by claim (not by coverage or snapshot) keeps shared note text from lea
 
 | | **A. Note embeddings** (`2-EmbeddingBasedApproach/`) | **B. LLM-extracted features** (`3-ManualFeatureBasedApproach/`) |
 |---|---|---|
-| Idea | Embed each note once, then summarize the running history numerically | Have an LLM read the snapshot like a senior analyst and answer fixed questions |
-| Model | `Alibaba-NLP/gte-Qwen2-1.5B-instruct` (1,536-dim) on SageMaker | Claude Opus 5.5 through the Claude Agent SDK, structured JSON output |
-| Features | 8 summaries of the note embeddings at each cutoff (mean, max, min, sum, max÷min, max−min, first÷last, first−last) | 171 interpretable features (A01–A59 attorney, L01–L69 litigation, S01–S43 severity), each with an evidence quote |
-| Downstream model | Multi-branch neural net (`CutoffNet`: one encoder per summary → fusion → MLP), tuned with Optuna; attorney, litigation and severity | To be trained on the extracted features (pilot stage) |
-| Strengths | Cheap per note; scales to 4.65M notes | Interpretable, auditable features; domain-aware |
+| How features are made | Each note becomes 1,536 numbers (`gte-Qwen2-1.5B-instruct`); a coverage's notes are summarized 8 ways at each checkpoint (mean, max, min, sum, max÷min, max−min, first÷last, first−last) | `gpt-6-luna` (OpenAI Decisions API) answers 171 fixed questions at each checkpoint; each answer is an allowed value with a probability and a confidence |
+| Model | `CutoffNet` neural network (one encoder per summary → fusion → MLP) | XGBoost on the encoded answers (binary 0/1, ordinal ranks, one-hot) |
+| Tuning | Optuna, 50 trials per model, on SageMaker, selected on the validation Gini | the same: Optuna, 50 trials per model, on SageMaker, selected on the validation Gini |
+| Strengths | No hand-written rules; keeps everything in the notes, including shorthand; one run feeds all three targets | Every feature is a readable answer to a plain question, so a flag comes with reasons an adjuster can check |
+| Weaknesses | Hard to explain why a claim scores high; relies on a general-purpose model | Only captures what we ask about; prompt design takes effort; answer quality must be checked |
+| Cost | One GPU pass over 4.65M notes (about 16 hours, about $88) | One LLM call per checkpoint, about 1.5M calls, about 20 hours, about $9K |
 
 ### 3.4 Evaluation
 
-- **Primary metric: Gini = 2·AUC − 1**, the standard ranking metric in insurance. It is threshold-free and
-  robust to class imbalance (litigation is about 7% positive), and it matches how the sponsor uses scores: to
-  rank claims for triage.
-- **Gini by cutoff day** on the holdout: shows how early a useful signal appears, which is the business question.
-- **Row-level Gini** (every snapshot) and **last-snapshot Gini** (each coverage's latest snapshot).
-- **Severity** (5 ordered bands): an **ordinal Gini** (the 4 cumulative "band ≥ k" Ginis, averaged with
-  weights min(positives, negatives)) and **quadratic-weighted kappa (QWK)**, which checks that the predicted band
-  itself is right and penalizes predictions that are further off more.
-- **Holdout is used once**, for final reporting. Model selection uses validation only (Gini; QWK for the
-  QWK-selected severity model).
-- For strategy B, also: **schema validity** (every value checked exactly against its allowed list),
-  **run-to-run stability** (share of identical values across two runs), and **cost per snapshot**.
+- **Gini = 2·AUC − 1**, the standard ranking metric for insurance scores. Triage is a ranking problem; Gini needs no
+  threshold and is not fooled by rare events (only about 7% of coverages end in a lawsuit, so always predicting "no
+  lawsuit" is 93% accurate but has Gini 0).
+- **Severity:** one five-band model scored as four yes/no splits at the band boundaries (band 4 vs rest, 3–4 vs
+  rest, 2–4 vs rest, 1–4 vs band 0), each by P(band ≥ k). The **severity Gini** is their average weighted by each
+  split's smaller group, so the thin band-4 split cannot swing it.
+- **Gini at every checkpoint** on test: how early a useful signal appears, which is the business question.
+  Checkpoints with fewer than 100 test events are flagged as unreliable.
+- **Deciles:** at a checkpoint, coverages are sorted by score and cut into ten equal groups (D1 = riskiest).
+  Success test: the riskiest 20% should hold at least 40% of the coverages that end up with the event.
+- **Selection uses validation only.** Test is scored once, for reporting.
 
 ---
 
-## 4. Results so far
+## 4. Results
 
-**Strategy A, embeddings** (`2-EmbeddingBasedApproach/2.5-Results/2.5.1-Results-Visualization.ipynb`):
+### 4.1 Note embeddings (neural network)
 
-| Study | Best trial | Val Gini | Holdout Gini (all snapshots) | Holdout Gini (last snapshot) | Holdout QWK |
+| Model | Best trial | Train Gini | Val Gini | Test Gini (all rows) | Test Gini (last snapshot) |
 |---|---|---|---|---|---|
-| Attorney | 42 | 0.334 | 0.326 | 0.407 | – |
-| Litigation | 24 | 0.479 | 0.488 | 0.697 | – |
-| Severity, selected on Gini | 32 | 0.563 | 0.569 | 0.752 | 0.402 |
-| Severity, selected on QWK | 23 | 0.425 (QWK) | 0.546 | 0.730 | 0.430 |
+| Attorney | 42 | 0.426 | 0.334 | 0.326 | 0.407 |
+| Litigation | 24 | 0.554 | 0.479 | 0.488 | 0.697 |
+| Severity (weighted Gini) | 23 | 0.651 | 0.537 | 0.546 | 0.730 |
 
-**Holdout Gini by snapshot day:**
+Severity on test, by band split: band 4 vs rest 0.60, bands 3–4 0.56, bands 2–4 0.54, bands 1–4 vs band 0 0.54;
+weighted average 0.55. Validation and test agree within 0.01 for all three models.
 
-| Snapshot day | Attorney | Litigation | Severity (Gini-selected) | Severity (QWK-selected) |
-|---|---|---|---|---|
-| 1 | 0.239 | 0.311 | 0.289 | 0.225 |
-| 7 | 0.272 | – | – | – |
-| 15 | 0.273 | – | – | – |
-| 30 | 0.315 | – | – | – |
-| 60 | 0.406 | – | – | – |
-| 90 | 0.459 | 0.418 | 0.545 | 0.525 |
-| 180 | 0.501 | 0.469 | 0.598 | 0.580 |
-| 270 | – | 0.469 | 0.605 | 0.592 |
-| 365 | 0.599 | 0.450 | 0.607 | 0.596 |
-| 540 | – | 0.466 | 0.602 | 0.587 |
-| 730 | 0.556 | 0.505 | 0.600 | 0.591 |
-| 810 | – | 0.460 | 0.608 | 0.592 |
-| 900 | – | 0.454 | 0.599 | 0.580 |
-| 1,095 | 0.719 | 0.407 | 0.624 | 0.604 |
-| 1,460 | – | 0.167 | 0.616 | 0.589 |
-| 1,825 | – | – | 0.565 | 0.552 |
+### 4.2 LLM features (XGBoost)
 
-![Attorney and litigation Gini by snapshot day](2-EmbeddingBasedApproach/2.5-Results/figures/gini_by_day_attorney_litigation.png)
+Best trials by validation Gini: attorney 36, litigation 43, severity 16 (`3.5-Results`).
 
-![Severity Gini and QWK by snapshot day](2-EmbeddingBasedApproach/2.5-Results/figures/severity_by_day.png)
+### 4.3 Head to head: test Gini at every checkpoint
 
-Day = days after the claim opened (`CLM_OPEN_DT + day`); "–" means that day is not on that target's grid. Each
-row scores only the coverages still open and event-free on that day, using the notes written before it. Small
-late-day groups are noisy, for example attorney day 1,095 with 43 positives or litigation day 1,460 with 16.
+| Day | Attorney emb | Attorney LLM | Litigation emb | Litigation LLM | Severity emb | Severity LLM |
+|---|---|---|---|---|---|---|
+| 1 | 0.239 | 0.192 | 0.311 | 0.271 | 0.225 | 0.267 |
+| 7 | 0.272 | 0.204 | – | – | – | – |
+| 15 | 0.273 | 0.215 | – | – | – | – |
+| 30 | 0.315 | 0.267 | – | – | – | – |
+| 60 | 0.406 | 0.361 | – | – | – | – |
+| 90 | 0.459 | 0.373 | 0.418 | 0.304 | 0.525 | 0.450 |
+| 180 | 0.501 | 0.516 | 0.469 | 0.358 | 0.580 | 0.510 |
+| 270 | – | – | 0.469 | 0.435 | 0.592 | 0.470 |
+| 365 | 0.599 | 0.482 | 0.450 | 0.442 | 0.596 | 0.560 |
+| 540 | – | – | 0.466 | 0.413 | 0.587 | 0.560 |
+| 730 | 0.556 | 0.499 | 0.505 | 0.476 | 0.591 | 0.560 |
+| 810 | – | – | 0.460 | 0.455 | 0.592 | 0.550 |
+| 900 | – | – | 0.454 | 0.423 | 0.580 | 0.560 |
+| 1,095 | 0.719* | 0.667* | 0.407* | 0.402* | 0.604 | 0.600 |
+| 1,460 | – | – | 0.167* | 0.110* | 0.589 | 0.550 |
+| 1,825 | – | – | – | – | 0.552 | 0.550 |
 
-- The signal grows as the claim develops. Attorney goes from 0.24 on day 1 to 0.60 by day 365, and severity from
-  0.29 to 0.55 by day 90.
-- Severity is the strongest model. Selecting on QWK gives up a little ranking (Gini 0.546 vs 0.569) for better
-  band agreement (QWK 0.430 vs 0.402).
-- Litigation is the strongest binary model (test Gini 0.488 on all rows, 0.697 at the last snapshot).
-- Attorney is the weakest: most of its rows fall in the first 30 days, when few notes exist.
-- Validation and holdout agree within 0.01 for every study.
+\* fewer than 100 test events, not reliable. "–" means the day is not on that target's grid.
 
-Row and event counts per day are in `2-EmbeddingBasedApproach/README.md`. The results notebook in
-`2-EmbeddingBasedApproach/2.5-Results/` also has the severity confusion matrices by cutoff day and decile tables by
-cutoff day (with a day slider) for all four models, including the severity Gini at each band threshold.
+![Train, validation and test Gini at every checkpoint, both strategies](4-ModelComparison/figures/gini_by_day_train_val_test_both.png)
 
-**Strategy B, LLM features (100-snapshot pilot from train):** 100 of 100 snapshots returned valid outputs on
-the first try. Two independent runs agreed on **97.8%** of all feature values (none of the 171 features below
-90%). Cost was **$0.34 per snapshot** ($34 for 100).
+![Test Gini at every checkpoint, both strategies](4-ModelComparison/figures/test_gini_head_to_head.png)
+
+- **Both strategies rise as notes accumulate.** Attorney involvement needs a few weeks of notes; embeddings reach
+  0.41 by day 60 and 0.46 by day 90. Litigation is informative by day 90 (0.42) and stays near 0.45–0.51 through
+  day 900. Severity is the strongest target, passing 0.5 by day 90 and holding near 0.6 after that.
+- **LLM features trail embeddings by about 6 Gini points for attorney** (ahead at day 180), **5 for litigation**
+  (level at days 365 and 810) and **4 for severity** (ahead at day 1, 0.27 vs 0.22; level at days 1,095 and 1,825).
+  The gaps are largest in the first months; the biggest severity gap is at day 270 (0.47 vs 0.59).
+- **Both generalize:** validation tracks test closely for all six models. Train sits above test for both.
+
+### 4.4 Rankings worth acting on (embedding models, test)
+
+| Litigation, day 180 | Score range | Rows | Lawsuits | Lawsuit rate | Share of lawsuits | Cumulative | Lift |
+|---|---|---|---|---|---|---|---|
+| D1 (riskiest) | 0.79–0.85 | 790 | 320 | 40.5% | 21.3% | 21.3% | 2.13× |
+| D2 | 0.76–0.79 | 789 | 289 | 36.6% | 19.2% | 40.5% | 1.92× |
+| D3 | 0.72–0.76 | 789 | 224 | 28.4% | 14.9% | 55.4% | 1.49× |
+| D4 | 0.68–0.72 | 789 | 180 | 22.8% | 12.0% | 67.4% | 1.20× |
+| D5 | 0.61–0.68 | 789 | 155 | 19.6% | 10.3% | 77.7% | 1.03× |
+| D6 | 0.53–0.61 | 789 | 134 | 17.0% | 8.9% | 86.6% | 0.89× |
+| D7 | 0.41–0.53 | 789 | 101 | 12.8% | 6.7% | 93.3% | 0.67× |
+| D8 | 0.21–0.41 | 789 | 54 | 6.8% | 3.6% | 96.9% | 0.36× |
+| D9 | 0.10–0.21 | 789 | 33 | 4.2% | 2.2% | 99.1% | 0.22× |
+| D10 (safest) | 0.05–0.10 | 789 | 13 | 1.6% | 0.9% | 100.0% | 0.09× |
+| All | 0.05–0.85 | 7,891 | 1,503 | 19.0% | 100% | | 1.00× |
+
+Scores rank risk but are not probabilities: the models were trained with class weights.
+
+- At day 180 the riskiest litigation decile is litigated at 40.5% against 19.0% overall (2.1×); the top two deciles
+  hold 41% of the lawsuits and the bottom three under 7%.
+- At day 180 the top two severity deciles hold 51% of the claims that end above $25K, and the top attorney decile
+  has a 75% attorney rate against 13% in the bottom one.
+- Movement between checkpoints adds a second signal: coverages that climb two or more deciles since their previous
+  checkpoint end in a lawsuit 23% of the time and above $25K 19% of the time, against 5% and 7% for coverages that
+  never climb. For attorney involvement the current decile matters more (44% for climbers).
 
 ---
 
-## 5. Repository layout
+## 5. Conclusions
+
+**What we found**
+1. **Adjuster notes can warn early,** within the first 90 days, which claims will get a lawyer, a lawsuit or a large
+   payout: by day 90 the embedding models reach a test Gini of 0.46 (attorney), 0.42 (litigation) and 0.53
+   (severity).
+2. **Turning the notes into plain questions works almost as well** as the embedding approach, trailing by about 6, 5
+   and 4 Gini points, and it shows the reasons behind every flag.
+3. **The results held up on claims the models had never seen:** validation and test agree for every model.
+
+**How deciles help the sponsor**
+- **A.** At each checkpoint, sort open claims from riskiest to safest so adjusters look at the riskiest 10% first.
+- **B.** A claim that suddenly climbs two or more risk deciles deserves a second look.
+- **C.** The safest claims can be fast-tracked with very little risk: the bottom three litigation deciles at day 180
+  hold under 7% of the lawsuits.
+
+**Success criteria.** The models generalize (all six). The signal arrives early, before the outcome is obvious
+(litigation and severity by day 90, attorney between days 60 and 90). The ranking is worth acting on: for
+litigation and severity the riskiest 20% hold at least 40% of the events. Attorney involvement falls short of that
+test only because 40% of its rows are positive, so the riskiest fifth can hold at most about half of them; its top
+decile is still 75% against 13%.
+
+**Sponsor view.** The sponsor is satisfied with the LLM-generated features, which are much more explainable than
+embeddings, and sees them as the more actionable approach even though embeddings score slightly higher.
+
+**Limitations.** The models overfit, scoring higher on training data than on new claims. Notes carry no coverage
+key, so coverages on the same claim share the same notes. Attorney involvement is the weakest target, late
+checkpoints rest on few claims, results may change with a different embedding model or LLM, and all data comes from
+one insurer.
+
+**Future scope.** Prune the LLM features using their SHAP scores, retrain the models, and keep refining them from
+there.
+
+---
+
+## 6. Repository layout
 
 ```
 .
@@ -187,10 +244,17 @@ the first try. Two independent runs agreed on **97.8%** of all feature values (n
 │   ├── 2.3-ModelTraining/             ← 2.3.1 SageMaker launcher, 2.3.2 Optuna tuning, CutoffNet + training loop
 │   ├── 2.4-ModelArtifacts/            ← best checkpoint per study + dataset / split / study manifests
 │   └── 2.5-Results/                   ← 2.5.1 results notebook (Gini by day, confusion, decile tables), figures
-└── 3-ManualFeatureBasedApproach/      ← Strategy B: LLM-extracted features
+├── 3-ManualFeatureBasedApproach/      ← Strategy B: LLM-extracted features → XGBoost
+│   ├── README.md
+│   ├── 3.1-Dataset-Development.ipynb  ← leakage-safe snapshot datasets (note text) + global split
+│   ├── 3.2-Luna-Feature-Extraction.ipynb ← 171 answers per snapshot from gpt-6-luna (1.47M calls, about 20 h, about $9K)
+│   ├── 3.3-Feature-Encoding.ipynb     ← answers to numbers (fitted on train), final train / val / test per model
+│   ├── 3.4-ModelTraining/             ← 3.4.1 SageMaker launcher, 3.4.2 Optuna XGBoost tuning (50 trials per model)
+│   └── 3.5-Results/                   ← 3.5.1 best trial per model, Gini at every checkpoint (xgb_gini_by_day.csv)
+└── 4-ModelComparison/                 ← both strategies side by side
     ├── README.md
-    ├── 3.1-Dataset-Development.ipynb  ← leakage-safe snapshot datasets (note text) + global split
-    └── 3.2-PromptFeatures.ipynb       ← 100-snapshot feature-extraction pilot
+    ├── 4.1-Model-Comparison.ipynb     ← test Gini at every checkpoint with the gap, both figures
+    └── figures/
 ```
 
 ### Notebooks
@@ -217,40 +281,49 @@ the first try. Two independent runs agreed on **97.8%** of all feature values (n
 
 ---
 
-## 6. How to reproduce
+## 7. How to reproduce
 
-**Run order:** `1-EDA_Cleaned` (optional), then either strategy; the two are independent.
+**Run order:** `1-EDA_Cleaned` (optional), then either strategy (the two are independent), then the comparison.
 - **Strategy A** (`2-EmbeddingBasedApproach/`, one folder per step): `2.1-DatasetDevelopment/2.1.1-build_keyword_registry.py`
   → `2.1.2-assign_global_splits.py` → `2.2-Embedding/2.2.1` → `2.2.2` → `2.1-DatasetDevelopment/2.1.3-build_cutoff_dataset.py` →
   `2.3-ModelTraining/2.3.1-launch_sagemaker.py` (once per study) → `2.5-Results/2.5.1-Results-Visualization.ipynb`.
-- **Strategy B** (`3-ManualFeatureBasedApproach/`): `3.1-Dataset-Development.ipynb` → `3.2-PromptFeatures.ipynb`
-  (which reads 3.1's snapshot rows).
+- **Strategy B** (`3-ManualFeatureBasedApproach/`): `3.1-Dataset-Development.ipynb` → `3.2-Luna-Feature-Extraction.ipynb` → `3.3-Feature-Encoding.ipynb` →
+  `3.4-ModelTraining/3.4.1-launch_sagemaker.py` (once per model) → `3.5-Results/3.5.1-XGBoost-Results.ipynb`.
+- **Comparison:** `4-ModelComparison/4.1-Model-Comparison.ipynb`, after both strategies.
 
 **Environment**
 - Python 3.12; `pandas`, `numpy`, `pyarrow`, `matplotlib`, `wordcloud`, `boto3`, `scikit-learn`
 - Strategy A: `torch`, `optuna`, `orjson`, `sagemaker` (SDK v2 for the `2.2.2` endpoint, SDK v3 `ModelTrainer` for
   `2.3.1-launch_sagemaker.py`). The endpoint pins `transformers==4.51.3` and `sentence-transformers==5.7.0`
-- Strategy B: `claude-agent-sdk==0.2.180` and a logged-in Claude Code install
-- Compute used: `3.1-Dataset-Development` on a 16-core, 54 GB RAM machine (about 15 min for all three models); `2.2.2` on 4 × `ml.g5.xlarge`
-  (budget cap $100); tuning on one `ml.g5.4xlarge` per study (2.3 to 5.8 h per study)
+- Strategy B: `httpx` and an OpenAI API key in `OPENAI_API_KEY` (Decisions API, model `gpt-6-luna`); `xgboost` and
+  `optuna` (installed in the SageMaker job from `3.4-ModelTraining/requirements.txt`)
+- Compute used: `3.1-Dataset-Development` on a 16-core, 54 GB RAM machine (about 15 min for all three models); `2.2.2`
+  on 4 × `ml.g5.xlarge` (about 16 h, about $88); embedding tuning on one `ml.g5.4xlarge` per model (2.3 to 5.8 h per
+  model); `3.2` about 1.5M Decisions API calls (about 20 h with 12 in flight, about $9K); XGBoost tuning on one
+  SageMaker instance per model
 
 **Before running:** edit **`config.py`** (the only file with paths): local data folders, S3 bucket and prefixes,
 AWS region and SageMaker role ARN. Every notebook and script imports its paths from it. Install packages with
 `pip install -r requirements.txt`.
 
-**Determinism:** all sampling and splitting uses `seed=42` (`numpy.random.default_rng`, `torch.manual_seed`).
+**Determinism:** all sampling, splitting and tuning uses `seed=42` (`numpy.random.default_rng`, `torch.manual_seed`,
+the Optuna TPE sampler, XGBoost).
 
 ---
 
-## 7. Attribution
+## 8. Attribution
 
 All code, dataset design, prompts and analysis in this repository are my own work. External components are
 used as tools and are credited here:
 
 - Embedding model: `Alibaba-NLP/gte-Qwen2-1.5B-instruct` (Hugging Face), served with the AWS Hugging Face DLC.
-- Feature extraction: Claude Opus 5.5 (Anthropic) through the Claude Agent SDK.
-- Libraries: pandas, NumPy, PyTorch, Optuna, scikit-learn, sentence-transformers, boto3, SageMaker SDK.
+- Feature extraction: `gpt-6-luna` through OpenAI's Decisions API.
+- Libraries: pandas, NumPy, PyTorch, XGBoost, Optuna, scikit-learn, sentence-transformers, httpx, boto3, SageMaker SDK.
 
 **References**
 - Fursov, I. et al. (2019). *Sequence embeddings help to identify fraudulent cases in healthcare insurance.* arXiv:1910.03072.
-- Li, et al. (2025). Textual analysis of insurance claims with large language models. *Journal of Risk and Insurance*, 92, 505–537.
+- Li, D., Jin, Z., Qian, L., & Yang, H. (2025). Textual analysis of insurance claims with large language models. *Journal of Risk and Insurance*, 92, 505–537.
+- Akiba, T. et al. (2019). Optuna: A next-generation hyperparameter optimization framework. *KDD 2019*, 2623–2631.
+- Frees, E. W., Meyers, G., & Cummings, A. D. (2011). Summarizing insurance scores using a Gini index. *JASA*, 106(495), 1085–1098.
+- Li, Z. et al. (2023). Towards general text embeddings with multi-stage contrastive learning. arXiv:2308.03281.
+- OpenAI (2026). Decisions API guide. https://developers.openai.com/api/docs/guides/decisions

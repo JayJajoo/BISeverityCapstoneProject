@@ -1,7 +1,7 @@
 # Predicting Bodily Injury (BI) Severity, Litigation Risk & Attorney Involvement from Adjuster Notes
 
 **Author:** Jay Jajoo · Northeastern University capstone (Fall 2026)
-**Sponsor:** a New England auto insurer
+**Sponsor:** a major insurance company
 
 ---
 

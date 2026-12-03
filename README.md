@@ -36,7 +36,7 @@ the same snapshot rules, targets and split**, for attorney involvement, litigati
 - **Grain:** notes are keyed by claim (`CLAIM_NUM`); targets are keyed by coverage (`CLM_CVG_PK`). One claim can
   have several coverages (one per injured party), and they share the same notes.
 - **Notes:** adjuster shorthand (`COVG`, `LIAB`, `RES`, `POA`, ...) mixed with free text and HTML. Median note is
-  46 words, but a claim's full history is long (median 26 notes per claim, about 1.4 years from first to last note).
+  46 words, but a claim's full history is long (median 26 notes per claim, mean 34; median 374 days, about a year, from first to last note).
 - **Base rates (coverage level):** attorney about 44%, litigation about 7%, severity buckets about
   60% / 16% / 12% / 8% / 3%.
 

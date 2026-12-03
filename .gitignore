@@ -24,8 +24,10 @@ __pycache__/
 .DS_Store
 .env
 
-# Presentation slides (not published)
+# PDFs stay out, except the final report and presentation
 *.pdf
+!Jay_Capstone_Report3.pdf
+!Jay_Presentation3.pdf
 *.npy
 
 # Best-model predictions (real claim numbers) and archives
